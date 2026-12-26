@@ -14,7 +14,60 @@ const getEnvConfig = () => {
 };
 
 /**
- * Função para formatar o extrato bancário usando a API Gemini.
+ * Função segura (autenticada) para chamadas à API Gemini a partir do frontend.
+ * Mantém a API Key protegida no servidor, exigindo usuário autenticado no Firebase Auth.
+ */
+exports.callGeminiAI = functions
+  .region("southamerica-east1")
+  .https.onCall(async (data, context) => {
+    if (!context.auth) {
+      throw new functions.https.HttpsError("unauthenticated", "Utilizador não autenticado.");
+    }
+
+    const { prompt, generationConfig, safetySettings } = data || {};
+    if (!prompt || typeof prompt !== "string") {
+      throw new functions.https.HttpsError("invalid-argument", "O 'prompt' é obrigatório.");
+    }
+
+    const config = getEnvConfig();
+    const geminiApiKey = process.env.GEMINI_API_KEY || config.gemini?.apikey;
+
+    if (!geminiApiKey) {
+      console.error("Gemini API Key não configurada no Firebase Functions.");
+      throw new functions.https.HttpsError("internal", "Erro de configuração do servidor (API Key).");
+    }
+
+    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey}`;
+    const payload = {
+      contents: [{ parts: [{ text: prompt }] }],
+      ...(generationConfig ? { generationConfig } : {}),
+      ...(safetySettings ? { safetySettings } : {}),
+    };
+
+    try {
+      const geminiResponse = await fetch(apiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      const result = await geminiResponse.json();
+      if (!geminiResponse.ok) {
+        console.error("Erro da API Gemini:", JSON.stringify(result));
+        throw new functions.https.HttpsError("internal", result.error?.message || "Erro ao comunicar com a API Gemini.");
+      }
+
+      const text = result.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      return { text };
+    } catch (error) {
+      if (error instanceof functions.https.HttpsError) throw error;
+      console.error("Erro interno na função callGeminiAI:", error);
+      throw new functions.https.HttpsError("internal", "Ocorreu um erro interno no servidor.");
+    }
+  });
+
+/**
+ * Função para formatar o extrato bancário usando a API Gemini (protegida por Firebase Auth Bearer Token).
  */
 exports.formatBankStatement = functions
   .region("southamerica-east1")
@@ -24,13 +77,25 @@ exports.formatBankStatement = functions
         return res.status(405).send({ error: "Método não permitido." });
       }
 
-      const { prompt } = req.body.data;
+      const authHeader = req.headers.authorization || "";
+      if (!authHeader.startsWith("Bearer ")) {
+        return res.status(401).send({ error: "Não autorizado. Token ausente." });
+      }
+
+      try {
+        const idToken = authHeader.split("Bearer ")[1];
+        await admin.auth().verifyIdToken(idToken);
+      } catch (authError) {
+        return res.status(401).send({ error: "Token de autenticação inválido." });
+      }
+
+      const { prompt } = req.body.data || {};
       if (!prompt) {
         return res.status(400).send({ error: "O 'prompt' é obrigatório." });
       }
 
       const config = getEnvConfig();
-      const geminiApiKey = config.gemini?.apikey;
+      const geminiApiKey = process.env.GEMINI_API_KEY || config.gemini?.apikey;
 
       if (!geminiApiKey) {
         console.error("Gemini API Key não configurada no Firebase Functions.");
@@ -84,9 +149,9 @@ exports.createSubscription = functions
     const userEmail = context.auth.token.email || "email@nao-fornecido.com";
 
     const planDetails = {
-      title: "Financeiro PRO - Assinatura Mensal",
-      description: "Acesso completo a todas as funcionalidades do Financeiro PRO.",
-      price: 49.90,
+      title: "Financeiro PRO - Assinatura Anual",
+      description: "Acesso completo a todas as funcionalidades do Financeiro PRO por 1 ano.",
+      price: 10.00,
     };
 
     const notificationUrl = `https://southamerica-east1-${process.env.GCLOUD_PROJECT}.cloudfunctions.net/paymentWebhook`;
@@ -166,7 +231,7 @@ exports.paymentWebhook = functions
         if (userId && status === "approved") {
           const subscriptionRef = admin.firestore().collection("users").doc(userId).collection("subscription").doc("current");
           const newEndDate = new Date();
-          newEndDate.setDate(newEndDate.getDate() + 30);
+          newEndDate.setDate(newEndDate.getDate() + 365);
           await subscriptionRef.set({
             status: "active",
             plan: "PRO",

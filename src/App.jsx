@@ -4757,8 +4757,7 @@ const TransactionImportModal = ({ isOpen, onClose, onImport, account, accounts, 
 
             const BATCH_SIZE = 50;
             const allSuggestions = [];
-            const apiKey = process.env.REACT_APP_GEMINI_API_KEY;
-            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+            const callGeminiAI = httpsCallable(functions, 'callGeminiAI');
 
             // Loop sobre as transações FILTRADAS em lotes
             for (let i = 0; i < transactionsToAnalyze.length; i += BATCH_SIZE) {
@@ -4800,8 +4799,8 @@ const TransactionImportModal = ({ isOpen, onClose, onImport, account, accounts, 
                 Se não tiver certeza, use string vazia ("").
                 `;
 
-                const payload = {
-                    contents: [{ parts: [{ text: prompt }] }],
+                const aiResult = await callGeminiAI({
+                    prompt,
                     generationConfig: {
                         responseMimeType: "application/json",
                     },
@@ -4811,18 +4810,9 @@ const TransactionImportModal = ({ isOpen, onClose, onImport, account, accounts, 
                         { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
                         { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
                     ],
-                };
-
-                const response = await fetch(apiUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
                 });
-                const result = await response.json();
 
-                if (!response.ok) throw new Error(result.error?.message || `API Error: ${response.status}`);
-
-                const textResponse = result.candidates?.[0]?.content?.parts?.[0]?.text;
+                const textResponse = aiResult?.data?.text;
                 if (!textResponse) throw new Error("A API retornou uma resposta vazia.");
 
                 // Limpar formatação Markdown se presente
@@ -8315,24 +8305,16 @@ const TemplateModal = ({ isOpen, onClose, onApply }) => {
             **Plano de Contas a ser Gerado para:** "${template.type}"
         `;
 
-        const apiKey = process.env.REACT_APP_GEMINI_API_KEY;
-        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+        const callGeminiAI = httpsCallable(functions, 'callGeminiAI');
 
         try {
-            const payload = {
-                contents: [{ parts: [{ text: prompt }] }],
+            const aiResult = await callGeminiAI({
+                prompt,
                 generationConfig: {
                     responseMimeType: "application/json",
                 },
-            };
-            const response = await fetch(apiUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
             });
-            const result = await response.json();
-            if (!response.ok) throw new Error(result.error?.message || `API Error: ${response.status}`);
-            const textResponse = result.candidates?.[0]?.content?.parts?.[0]?.text;
+            const textResponse = aiResult?.data?.text;
             if (!textResponse) throw new Error("A API retornou uma resposta vazia.");
 
             // Limpar formatação Markdown se presente
