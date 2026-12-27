@@ -7538,9 +7538,7 @@ export default function App() {
         const provider = new GoogleAuthProvider();
         provider.setCustomParameters({ prompt: 'select_account' });
         try {
-            await setPersistence(auth, browserLocalPersistence);
-        } catch (e) { /* ignore */ }
-        try {
+            // Chama signInWithPopup diretamente sem await prévio para preservar o gesto do usuário no celular
             await signInWithPopup(auth, provider, browserPopupRedirectResolver);
         } catch (err) {
             if (err?.code === 'auth/popup-blocked') {
