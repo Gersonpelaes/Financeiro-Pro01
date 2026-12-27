@@ -19,10 +19,6 @@ const firebaseConfig = process.env.REACT_APP_MAIN_FIREBASE_CONFIG ? JSON.parse(p
     messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
     appId: "YOUR_APP_ID"
 };
-// Usa o mesmo domínio do Hosting como authDomain para evitar bloqueio de sessionStorage (storage partitioning) no celular
-if (typeof window !== 'undefined' && window.location.hostname === 'meu-finaceiro.web.app') {
-    firebaseConfig.authDomain = 'meu-finaceiro.web.app';
-}
 
 let app;
 try {
